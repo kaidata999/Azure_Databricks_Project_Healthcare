@@ -1,0 +1,6 @@
+# Generated synthetic data and Synthea jar (large, reproducible with scripts/generate-data.ps1)
+data/
+
+# Per-participant deployment outputs (subscription and resource ids)
+outputs.json
+powerbi/hdp-serving.pbids

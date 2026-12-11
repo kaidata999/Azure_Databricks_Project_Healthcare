@@ -1,0 +1,14 @@
+// Lab 6 - paste each measure into Power BI Desktop: Modeling > New measure (table: agg_readmission_monthly)
+
+Index Stays = SUM ( agg_readmission_monthly[index_stays] )
+
+Readmissions = SUM ( agg_readmission_monthly[readmissions_30d] )
+
+Readmission Rate = DIVIDE ( [Readmissions], [Index Stays] )          // format as Percentage, 1 decimal
+
+Total Cost = SUM ( agg_readmission_monthly[total_cost] )             // format as Currency
+
+Avg Length of Stay = AVERAGE ( agg_readmission_monthly[avg_length_of_stay_days] )
+
+// Expected with the course data pack (seed 42):
+//   Index Stays 853 | Readmissions 108 | Readmission Rate 12.7%

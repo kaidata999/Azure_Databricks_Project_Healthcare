@@ -1,0 +1,74 @@
+# Lab 7 - CI/CD for the landing zone.
+# PR    -> lint + build + what-if (posted in the job log)
+# main  -> deploy to dev; then test (requires approval on the 'test' environment)
+#
+# One-time setup (course Lesson 6.3; handbook Lab 7):
+#   1. Run ./scripts/setup-cicd-identity.ps1 -GitHubRepo <org>/<repo> -OwnerEmail <you> (OIDC app, no secrets).
+#   2. Repo variables: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, OWNER_EMAIL, DEPLOYER_OBJECT_ID
+#      Optional: SYNAPSE_LOCATION_DEV, SYNAPSE_LOCATION_TEST (defaults westus3, southcentralus)
+#   3. GitHub environments 'dev' and 'test'; add required reviewers on 'test'.
+#
+# Synapse regions: many subscriptions allow only 2 Synapse workspaces per region, and some block new SQL
+# servers in popular regions (SqlServerRegionDoesNotAllowProvisioning). Each environment therefore gets its
+# own Synapse region; change them with the two optional repo variables if your subscription needs other regions.
+name: infra
+
+on:
+  pull_request:
+    paths: ['infra/**']
+  push:
+    branches: [main]
+    paths: ['infra/**']
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  TEMPLATE: infra/main.bicep
+  LOCATION: eastus2
+  SYNAPSE_LOCATION_DEV: ${{ vars.SYNAPSE_LOCATION_DEV || 'westus3' }}
+  SYNAPSE_LOCATION_TEST: ${{ vars.SYNAPSE_LOCATION_TEST || 'southcentralus' }}
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bicep lint and build
+        run: az bicep build --file $TEMPLATE
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: What-if against dev
+        run: |
+          az group create -n rg-hdp-dev-ci -l $LOCATION --tags workload=hdp env=dev costCenter=training -o none
+          az deployment group what-if -g rg-hdp-dev-ci --template-file $TEMPLATE \
+            --parameters suffix=ci env=dev ownerEmail=${{ vars.OWNER_EMAIL }} deployerObjectId=${{ vars.DEPLOYER_OBJECT_ID }} synapseLocation=$SYNAPSE_LOCATION_DEV
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: validate
+    runs-on: ubuntu-latest
+    strategy:
+      max-parallel: 1
+      matrix:
+        env: [dev, test]
+    environment: ${{ matrix.env }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy ${{ matrix.env }}
+        run: |
+          RG=rg-hdp-${{ matrix.env }}-ci
+          if [ "${{ matrix.env }}" = "dev" ]; then SYN=$SYNAPSE_LOCATION_DEV; else SYN=$SYNAPSE_LOCATION_TEST; fi
+          az group create -n $RG -l $LOCATION --tags workload=hdp env=${{ matrix.env }} costCenter=training -o none
+          az deployment group create -g $RG --name "gh-${{ github.run_number }}" --template-file $TEMPLATE \
+            --parameters suffix=ci env=${{ matrix.env }} ownerEmail=${{ vars.OWNER_EMAIL }} deployerObjectId=${{ vars.DEPLOYER_OBJECT_ID }} synapseLocation=$SYN

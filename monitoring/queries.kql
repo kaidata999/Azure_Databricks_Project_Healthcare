@@ -1,0 +1,33 @@
+// Lab 7 - Log Analytics queries (workspace: log-hdp-<env>-<suffix>)
+
+// 1. ADF pipeline runs, last 7 days, with duration and status
+ADFPipelineRun
+| where TimeGenerated > ago(7d)
+| where Status in ('Succeeded', 'Failed', 'Cancelled')
+| project TimeGenerated, PipelineName, Status, RunId,
+          DurationMin = datetime_diff('minute', End, Start), FailureType
+| order by TimeGenerated desc
+
+// 2. Failed copy activities with error message
+ADFActivityRun
+| where TimeGenerated > ago(7d) and Status == 'Failed'
+| project TimeGenerated, PipelineName, ActivityName, ErrorCode, ErrorMessage
+| order by TimeGenerated desc
+
+// 3. Who touched PHI zones (bronze/silver) in the lake, last 24 h
+StorageBlobLogs
+| where TimeGenerated > ago(24h)
+| where Uri has '/bronze/' or Uri has '/silver/'
+| summarize Operations = count() by RequesterObjectId, OperationName, AuthenticationType
+| order by Operations desc
+
+// 4. Any access attempt using a key or SAS (should be zero - shared keys disabled)
+StorageBlobLogs
+| where TimeGenerated > ago(7d)
+| where AuthenticationType in ('AccountKey', 'SAS')
+| project TimeGenerated, CallerIpAddress, OperationName, Uri, StatusCode
+
+// 5. Key Vault secret reads by identity
+AzureDiagnostics
+| where ResourceProvider == 'MICROSOFT.KEYVAULT' and OperationName == 'SecretGet'
+| summarize Reads = count() by identity_claim_oid_g, bin(TimeGenerated, 1h)
