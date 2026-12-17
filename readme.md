@@ -4,8 +4,6 @@ An end-to-end, secure-by-default healthcare data platform on Azure. It ingests E
  
 > All data is **synthetic**, generated with [Synthea](https://github.com/synthetichealth/synthea). No real patient data is used.
  
-![Architecture](docs/architecture.png)
- 
 ---
  
 ## Highlights
